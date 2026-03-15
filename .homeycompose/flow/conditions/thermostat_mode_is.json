@@ -4,18 +4,30 @@
     "nl": "Thermostaat modus is..."
   },
   "titleFormatted": {
-    "en": "Thermostat mode is [[mode]]",
-    "nl": "Thermostaat modus is [[mode]]"
+    "en": "[[circuit]] thermostat mode is [[mode]]",
+    "nl": "[[circuit]] thermostaat modus is [[mode]]"
   },
   "hint": {
-    "en": "Check if the thermostat mode matches",
-    "nl": "Controleer of de thermostaat modus overeenkomt"
+    "en": "Check if the thermostat mode matches for a heating circuit",
+    "nl": "Controleer of de thermostaat modus overeenkomt voor een verwarmingscircuit"
   },
   "args": [
     {
       "type": "device",
       "name": "device",
       "filter": "driver_id=k30-k40"
+    },
+    {
+      "type": "dropdown",
+      "name": "circuit",
+      "title": {
+        "en": "Heating Circuit",
+        "nl": "Verwarmingscircuit"
+      },
+      "values": [
+        { "id": "hc1", "label": { "en": "Circuit 1", "nl": "Circuit 1" } },
+        { "id": "hc2", "label": { "en": "Circuit 2", "nl": "Circuit 2" } }
+      ]
     },
     {
       "type": "dropdown",

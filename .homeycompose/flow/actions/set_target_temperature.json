@@ -4,18 +4,30 @@
     "nl": "Stel kamertemperatuur in"
   },
   "titleFormatted": {
-    "en": "Set room temperature to [[temperature]]°C",
-    "nl": "Stel kamertemperatuur in op [[temperature]]°C"
+    "en": "Set [[circuit]] room temperature to [[temperature]]°C",
+    "nl": "Stel [[circuit]] kamertemperatuur in op [[temperature]]°C"
   },
   "hint": {
-    "en": "Set the target room temperature",
-    "nl": "Stel de gewenste kamertemperatuur in"
+    "en": "Set the target room temperature for a heating circuit",
+    "nl": "Stel de gewenste kamertemperatuur in voor een verwarmingscircuit"
   },
   "args": [
     {
       "type": "device",
       "name": "device",
       "filter": "driver_id=k30-k40"
+    },
+    {
+      "type": "dropdown",
+      "name": "circuit",
+      "title": {
+        "en": "Heating Circuit",
+        "nl": "Verwarmingscircuit"
+      },
+      "values": [
+        { "id": "hc1", "label": { "en": "Circuit 1", "nl": "Circuit 1" } },
+        { "id": "hc2", "label": { "en": "Circuit 2", "nl": "Circuit 2" } }
+      ]
     },
     {
       "type": "number",

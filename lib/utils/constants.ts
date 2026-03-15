@@ -17,6 +17,14 @@ export const BOSCHCOM_DOMAIN = 'https://pointt-api.bosch-thermotechnology.com';
 export const BOSCHCOM_GATEWAYS_PATH = '/pointt-api/api/v1/gateways/';
 export const BOSCHCOM_BULK_PATH = '/pointt-api/api/v1/bulk';
 
+// Heating Circuit endpoint helper
+export function getHcEndpoint(circuitId: string, property: string): string {
+  if (!/^\w+$/.test(circuitId)) {
+    throw new Error(`Invalid circuit ID: ${circuitId}`);
+  }
+  return `/resource/heatingCircuits/${circuitId}/${property}`;
+}
+
 // Device Endpoints
 export const ENDPOINTS = {
   // System
@@ -26,15 +34,6 @@ export const ENDPOINTS = {
 
   // Heating Circuits
   HC_LIST: '/resource/heatingCircuits',
-  HC_OPERATION_MODE: '/resource/heatingCircuits/hc1/operationMode',
-  HC_CONTROL_TYPE: '/resource/heatingCircuits/hc1/controlType',
-  HC_SUMMER_WINTER: '/resource/heatingCircuits/hc1/currentSuWiMode',
-  HC_HEAT_COOL_MODE: '/resource/heatingCircuits/hc1/heatCoolMode',
-  HC_ROOM_TEMP: '/resource/heatingCircuits/hc1/roomtemperature',
-  HC_ROOM_HUMIDITY: '/resource/heatingCircuits/hc1/actualHumidity',
-  HC_CURRENT_SETPOINT: '/resource/heatingCircuits/hc1/currentRoomSetpoint',
-  HC_MANUAL_SETPOINT: '/resource/heatingCircuits/hc1/manualRoomSetpoint',
-  HC_COOLING_SETPOINT: '/resource/heatingCircuits/hc1/cooling/roomTempSetpoint',
 
   // DHW Circuits
   DHW_LIST: '/resource/dhwCircuits',

@@ -1,7 +1,7 @@
 import { OAuth2Device } from 'homey-oauth2app';
 import type { BoschHomeComOAuth2Client } from '../../lib/BoschHomeComOAuth2Client';
 import { HomeComApi, AuthenticationError } from '../../lib/api/HomeComApi';
-import { DEFAULT_POLL_INTERVAL, ENDPOINTS } from '../../lib/utils/constants';
+import { DEFAULT_POLL_INTERVAL, ENDPOINTS, getHcEndpoint } from '../../lib/utils/constants';
 import { addDebugLogEntry, sanitizeErrorMessage } from '../../lib/utils/DebugLog';
 
 // Sentinel value for "open sensor" (no sensor connected)
@@ -12,6 +12,9 @@ const SYSTEM_PRESSURE_LOW_THRESHOLD = 1.0;
 
 interface K30K40Driver {
   systemPressureLowTrigger: { trigger: (device: K30K40Device, tokens: Record<string, unknown>) => Promise<void> };
+  temperatureChangedTrigger: { trigger: (device: K30K40Device, tokens: Record<string, unknown>, state: Record<string, unknown>) => Promise<void> };
+  thermostatModeChangedTrigger: { trigger: (device: K30K40Device, tokens: Record<string, unknown>, state: Record<string, unknown>) => Promise<void> };
+  heatCoolModeChangedTrigger: { trigger: (device: K30K40Device, tokens: Record<string, unknown>, state: Record<string, unknown>) => Promise<void> };
 }
 
 interface BoschHomeComApp {
@@ -21,6 +24,7 @@ interface BoschHomeComApp {
 class K30K40Device extends OAuth2Device<BoschHomeComOAuth2Client> {
   public api!: HomeComApi;
   public gatewayId!: string;
+  public heatingCircuits!: string[];
   private pollInterval: NodeJS.Timeout | null = null;
   private previousSystemPressure: number | null = null;
   private isSyncing: boolean = false;
@@ -30,13 +34,16 @@ class K30K40Device extends OAuth2Device<BoschHomeComOAuth2Client> {
     const app = this.homey.app as unknown as BoschHomeComApp;
     this.api = new HomeComApi(this.oAuth2Client, app.getDebugLogFn());
     this.gatewayId = this.getStoreValue('gatewayId') as string;
+    this.heatingCircuits = (this.getStoreValue('heatingCircuits') as string[] | null) || ['hc1'];
+
+    // === Migration: flat HC capabilities → .hc1 sub-channels ===
+    await this.migrateHeatingCircuitCapabilities();
 
     // Add new capabilities if not present (for devices paired before this update)
     const newCapabilities = [
       'dhw_boost',
       'measure_temperature.supply',
       'measure_temperature.return',
-      'heat_cool_mode',
       'modulation',
       'system_pressure',
       'heat_demand',
@@ -52,23 +59,33 @@ class K30K40Device extends OAuth2Device<BoschHomeComOAuth2Client> {
       }
     }
 
+    // Ensure per-circuit capabilities exist for all discovered circuits
+    await this.ensureCircuitCapabilities();
+
     // Remove deprecated capabilities
-    if (this.hasCapability('measure_humidity')) {
-      await this.removeCapability('measure_humidity').catch((err: Error) => {
-        this.error(err);
-        addDebugLogEntry(this.homey, 'warn', `[DEVICE] Failed to remove capability "measure_humidity": ${err.message}`);
-      });
-    }
-    if (this.hasCapability('alarm_generic.away')) {
-      await this.removeCapability('alarm_generic.away').catch((err: Error) => {
-        this.error(err);
-        addDebugLogEntry(this.homey, 'warn', `[DEVICE] Failed to remove capability "alarm_generic.away": ${err.message}`);
-      });
+    const deprecatedCapabilities = ['measure_humidity', 'alarm_generic.away'];
+    for (const cap of deprecatedCapabilities) {
+      if (this.hasCapability(cap)) {
+        await this.removeCapability(cap).catch((err: Error) => {
+          this.error(err);
+          addDebugLogEntry(this.homey, 'warn', `[DEVICE] Failed to remove capability "${cap}": ${err.message}`);
+        });
+      }
     }
 
-    // Register capability listeners
-    this.registerCapabilityListener<string>('thermostat_mode', this.onThermostatModeChanged.bind(this));
-    this.registerCapabilityListener<number>('target_temperature', this.onTargetTemperatureChanged.bind(this));
+    // Register capability listeners for each heating circuit
+    for (const circuitId of this.heatingCircuits) {
+      const thermostatCap = `thermostat_mode.${circuitId}`;
+      const targetTempCap = `target_temperature.${circuitId}`;
+      if (this.hasCapability(thermostatCap)) {
+        this.registerCapabilityListener<string>(thermostatCap, (value) => this.onThermostatModeChanged(value, circuitId));
+      }
+      if (this.hasCapability(targetTempCap)) {
+        this.registerCapabilityListener<number>(targetTempCap, (value) => this.onTargetTemperatureChanged(value, circuitId));
+      }
+    }
+
+    // Register DHW capability listeners
     this.registerCapabilityListener<string>('dhw_operation_mode', this.onDhwModeChanged.bind(this));
     this.registerCapabilityListener<number>('target_temperature.dhw', this.onDhwTemperatureChanged.bind(this));
     this.registerCapabilityListener<boolean>('dhw_boost', this.onDhwBoostChanged.bind(this));
@@ -78,6 +95,68 @@ class K30K40Device extends OAuth2Device<BoschHomeComOAuth2Client> {
 
     // Start polling
     this.startPolling();
+  }
+
+  /**
+   * Migrate flat HC capabilities to .hc1 sub-channels (for devices paired before multi-circuit support)
+   */
+  private async migrateHeatingCircuitCapabilities(): Promise<void> {
+    const migrations: Array<{ from: string; to: string }> = [
+      { from: 'measure_temperature', to: 'measure_temperature.hc1' },
+      { from: 'target_temperature', to: 'target_temperature.hc1' },
+      { from: 'thermostat_mode', to: 'thermostat_mode.hc1' },
+      { from: 'heat_cool_mode', to: 'heat_cool_mode.hc1' },
+    ];
+
+    for (const { from, to } of migrations) {
+      if (this.hasCapability(from) && !this.hasCapability(to)) {
+        // 1. Add new sub-channel
+        await this.addCapability(to).catch((err: Error) => {
+          this.error(err);
+          addDebugLogEntry(this.homey, 'warn', `[DEVICE] Failed to add capability "${to}": ${err.message}`);
+        });
+        // 2. Copy current value
+        const currentVal = this.getCapabilityValue(from);
+        if (currentVal !== null && currentVal !== undefined) {
+          await this.setCapabilityValue(to, currentVal).catch(this.error);
+        }
+        // 3. Remove old flat capability
+        await this.removeCapability(from).catch((err: Error) => {
+          this.error(err);
+          addDebugLogEntry(this.homey, 'warn', `[DEVICE] Failed to remove capability "${from}": ${err.message}`);
+        });
+        this.log(`[MIGRATION] Migrated ${from} → ${to}`);
+      }
+    }
+
+    // Store heatingCircuits if not set
+    if (!this.getStoreValue('heatingCircuits')) {
+      await this.setStoreValue('heatingCircuits', this.heatingCircuits);
+    }
+  }
+
+  /**
+   * Ensure sub-channel capabilities exist for all discovered heating circuits
+   */
+  private async ensureCircuitCapabilities(): Promise<void> {
+    const perCircuitCapabilities = [
+      'thermostat_mode',
+      'target_temperature',
+      'measure_temperature',
+      'heat_cool_mode',
+    ];
+
+    for (const circuitId of this.heatingCircuits) {
+      for (const baseCap of perCircuitCapabilities) {
+        const cap = `${baseCap}.${circuitId}`;
+        if (!this.hasCapability(cap)) {
+          await this.addCapability(cap).catch((err: Error) => {
+            this.error(err);
+            addDebugLogEntry(this.homey, 'warn', `[DEVICE] Failed to add capability "${cap}": ${err.message}`);
+          });
+        }
+      }
+    }
   }
 
   async onOAuth2Deleted(): Promise<void> {
@@ -154,31 +233,45 @@ class K30K40Device extends OAuth2Device<BoschHomeComOAuth2Client> {
     this.log(`[SYNC] syncDeviceState STARTED (isUpdatingFromSync=true)`);
     try {
       this.ensureValidToken();
-      const data = await this.api.getK40Data(this.gatewayId);
-      this.log(`[SYNC] Got data from API: dhwCircuits=${!!data.dhwCircuits}, heatingCircuits=${!!data.heatingCircuits}`);
+      const data = await this.api.getK40Data(this.gatewayId, this.heatingCircuits);
+      this.log(`[SYNC] Got data from API: dhwCircuits=${!!data.dhwCircuits}, heatingCircuits=${data.heatingCircuits?.length || 0}`);
       const driver = this.driver as unknown as K30K40Driver;
 
-      // Update heating circuit data
-      if (data.heatingCircuits?.[0]) {
-        const hc = data.heatingCircuits[0];
+      // Update heating circuit data for each circuit
+      for (let i = 0; i < this.heatingCircuits.length; i++) {
+        const circuitId = this.heatingCircuits[i];
+        const hc = data.heatingCircuits?.[i];
+        if (!hc) continue;
 
         if (this.isValidSensorValue(hc.roomTemperature?.value)) {
-          await this.setCapabilityValue('measure_temperature', hc.roomTemperature!.value).catch(this.error);
+          const prevTemp = this.getCapabilityValue(`measure_temperature.${circuitId}`);
+          await this.setCapabilityValue(`measure_temperature.${circuitId}`, hc.roomTemperature!.value).catch(this.error);
+          if (prevTemp !== hc.roomTemperature!.value) {
+            driver.temperatureChangedTrigger.trigger(this, { temperature: hc.roomTemperature!.value }, { circuitId }).catch(this.error);
+          }
         }
 
         if (hc.heatCoolMode?.value) {
-          await this.setCapabilityValue('heat_cool_mode', hc.heatCoolMode.value).catch(this.error);
+          const prevMode = this.getCapabilityValue(`heat_cool_mode.${circuitId}`);
+          await this.setCapabilityValue(`heat_cool_mode.${circuitId}`, hc.heatCoolMode.value).catch(this.error);
+          if (prevMode !== hc.heatCoolMode.value) {
+            driver.heatCoolModeChangedTrigger.trigger(this, { mode: hc.heatCoolMode.value }, { circuitId }).catch(this.error);
+          }
         }
 
         if (hc.currentRoomSetpoint?.value !== undefined) {
-          await this.setCapabilityValue('target_temperature', hc.currentRoomSetpoint.value).catch(this.error);
+          await this.setCapabilityValue(`target_temperature.${circuitId}`, hc.currentRoomSetpoint.value).catch(this.error);
         } else if (hc.manualRoomSetpoint?.value !== undefined) {
-          await this.setCapabilityValue('target_temperature', hc.manualRoomSetpoint.value).catch(this.error);
+          await this.setCapabilityValue(`target_temperature.${circuitId}`, hc.manualRoomSetpoint.value).catch(this.error);
         }
 
         if (hc.operationMode?.value) {
           const homeyMode = this.mapOperationModeToHomey(hc.operationMode.value);
-          await this.setCapabilityValue('thermostat_mode', homeyMode).catch(this.error);
+          const prevMode = this.getCapabilityValue(`thermostat_mode.${circuitId}`);
+          await this.setCapabilityValue(`thermostat_mode.${circuitId}`, homeyMode).catch(this.error);
+          if (prevMode !== homeyMode) {
+            driver.thermostatModeChangedTrigger.trigger(this, { mode: homeyMode }, { circuitId }).catch(this.error);
+          }
         }
       }
 
@@ -275,33 +368,35 @@ class K30K40Device extends OAuth2Device<BoschHomeComOAuth2Client> {
     }
   }
 
-  private async onThermostatModeChanged(value: string): Promise<void> {
+  private async onThermostatModeChanged(value: string, circuitId: string = 'hc1'): Promise<void> {
     if (this.isUpdatingFromSync) {
       return;
     }
 
     try {
       let success = false;
+      const operationModeEndpoint = getHcEndpoint(circuitId, 'operationMode');
+      const manualSetpointEndpoint = getHcEndpoint(circuitId, 'manualRoomSetpoint');
       if (value === 'off') {
-        success = await this.api.setEndpoint(this.gatewayId, ENDPOINTS.HC_OPERATION_MODE, 'manual');
+        success = await this.api.setEndpoint(this.gatewayId, operationModeEndpoint, 'manual');
         if (success) {
-          success = await this.api.setEndpoint(this.gatewayId, ENDPOINTS.HC_MANUAL_SETPOINT, 5);
+          success = await this.api.setEndpoint(this.gatewayId, manualSetpointEndpoint, 5);
         }
       } else if (value === 'heat') {
-        success = await this.api.setEndpoint(this.gatewayId, ENDPOINTS.HC_OPERATION_MODE, 'manual');
+        success = await this.api.setEndpoint(this.gatewayId, operationModeEndpoint, 'manual');
       } else if (value === 'auto') {
-        success = await this.api.setEndpoint(this.gatewayId, ENDPOINTS.HC_OPERATION_MODE, 'auto');
+        success = await this.api.setEndpoint(this.gatewayId, operationModeEndpoint, 'auto');
       }
 
       if (!success) {
-        throw new Error(`Failed to set thermostat mode to ${value}`);
+        throw new Error(`Failed to set thermostat mode to ${value} for ${circuitId}`);
       }
     } catch (error) {
       if (error instanceof AuthenticationError) {
-        addDebugLogEntry(this.homey, 'error', '[DEVICE] Set thermostat mode failed: authentication expired');
+        addDebugLogEntry(this.homey, 'error', `[DEVICE] Set thermostat mode failed for ${circuitId}: authentication expired`);
         await this.setUnavailable('Authentication expired. Use the repair option to re-login.').catch(this.error);
       } else {
-        addDebugLogEntry(this.homey, 'warn', `[DEVICE] Set thermostat mode to "${value}" failed`);
+        addDebugLogEntry(this.homey, 'warn', `[DEVICE] Set thermostat mode to "${value}" for ${circuitId} failed`);
       }
       throw error;
     }
@@ -309,22 +404,22 @@ class K30K40Device extends OAuth2Device<BoschHomeComOAuth2Client> {
     await this.syncDeviceState();
   }
 
-  private async onTargetTemperatureChanged(value: number): Promise<void> {
+  private async onTargetTemperatureChanged(value: number, circuitId: string = 'hc1'): Promise<void> {
     if (this.isUpdatingFromSync) {
       return;
     }
 
     try {
-      const success = await this.api.setHcRoomSetpoint(this.gatewayId, value);
+      const success = await this.api.setHcRoomSetpoint(this.gatewayId, value, circuitId);
       if (!success) {
-        throw new Error(`Failed to set target temperature to ${value}`);
+        throw new Error(`Failed to set target temperature to ${value} for ${circuitId}`);
       }
     } catch (error) {
       if (error instanceof AuthenticationError) {
-        addDebugLogEntry(this.homey, 'error', '[DEVICE] Set target temperature failed: authentication expired');
+        addDebugLogEntry(this.homey, 'error', `[DEVICE] Set target temperature failed for ${circuitId}: authentication expired`);
         await this.setUnavailable('Authentication expired. Use the repair option to re-login.').catch(this.error);
       } else {
-        addDebugLogEntry(this.homey, 'warn', `[DEVICE] Set target temperature to ${value} failed`);
+        addDebugLogEntry(this.homey, 'warn', `[DEVICE] Set target temperature to ${value} for ${circuitId} failed`);
       }
       throw error;
     }
@@ -458,11 +553,11 @@ class K30K40Device extends OAuth2Device<BoschHomeComOAuth2Client> {
   /**
    * Trigger a capability listener programmatically (for flow actions)
    */
-  async triggerCapabilityListener(capability: string, value: unknown): Promise<void> {
+  async triggerHcCapabilityAction(capability: string, value: unknown, circuitId?: string): Promise<void> {
     if (capability === 'thermostat_mode') {
-      await this.onThermostatModeChanged(value as string);
+      await this.onThermostatModeChanged(value as string, circuitId || 'hc1');
     } else if (capability === 'target_temperature') {
-      await this.onTargetTemperatureChanged(value as number);
+      await this.onTargetTemperatureChanged(value as number, circuitId || 'hc1');
     } else if (capability === 'dhw_operation_mode') {
       await this.onDhwModeChanged(value as string);
     } else if (capability === 'target_temperature.dhw') {

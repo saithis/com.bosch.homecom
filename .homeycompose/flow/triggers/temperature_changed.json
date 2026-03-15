@@ -4,8 +4,8 @@
     "nl": "De kamertemperatuur is veranderd"
   },
   "hint": {
-    "en": "Triggers when the room temperature changes",
-    "nl": "Triggert wanneer de kamertemperatuur verandert"
+    "en": "Triggers when the room temperature changes for a heating circuit",
+    "nl": "Triggert wanneer de kamertemperatuur verandert voor een verwarmingscircuit"
   },
   "tokens": [
     {
@@ -23,6 +23,18 @@
       "type": "device",
       "name": "device",
       "filter": "driver_id=k30-k40"
+    },
+    {
+      "type": "dropdown",
+      "name": "circuit",
+      "title": {
+        "en": "Heating Circuit",
+        "nl": "Verwarmingscircuit"
+      },
+      "values": [
+        { "id": "hc1", "label": { "en": "Circuit 1", "nl": "Circuit 1" } },
+        { "id": "hc2", "label": { "en": "Circuit 2", "nl": "Circuit 2" } }
+      ]
     }
   ]
 }

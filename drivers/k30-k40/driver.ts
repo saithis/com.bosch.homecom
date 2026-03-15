@@ -22,11 +22,12 @@ interface BoschHomeComApp {
 interface K30K40Device {
   api: HomeComApi;
   gatewayId: string;
+  heatingCircuits: string[];
   getCapabilityValue(capability: string): unknown;
   setCapabilityValue(capability: string, value: unknown): Promise<void>;
   startDhwCharge(durationMinutes?: number): Promise<void>;
   stopDhwCharge(): Promise<void>;
-  triggerCapabilityListener(capability: string, value: unknown): Promise<void>;
+  triggerHcCapabilityAction(capability: string, value: unknown, circuitId?: string): Promise<void>;
 }
 
 interface PairSession {
@@ -73,6 +74,17 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
     this.systemPressureChangedTrigger = this.homey.flow.getDeviceTriggerCard('system_pressure_changed');
     this.systemPressureLowTrigger = this.homey.flow.getDeviceTriggerCard('system_pressure_low');
 
+    // Register run listeners for HC-related trigger cards (circuit filtering)
+    this.temperatureChangedTrigger.registerRunListener(async (args: { circuit: { id: string } }, state: { circuitId: string }) => {
+      return (args.circuit?.id || 'hc1') === state.circuitId;
+    });
+    this.thermostatModeChangedTrigger.registerRunListener(async (args: { circuit: { id: string } }, state: { circuitId: string }) => {
+      return (args.circuit?.id || 'hc1') === state.circuitId;
+    });
+    this.heatCoolModeChangedTrigger.registerRunListener(async (args: { circuit: { id: string } }, state: { circuitId: string }) => {
+      return (args.circuit?.id || 'hc1') === state.circuitId;
+    });
+
     // Register Flow action cards
     this.homey.flow.getActionCard('set_dhw_mode')
       .registerRunListener(async (args: { device: K30K40Device; dhw_mode: string }) => {
@@ -98,8 +110,9 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
 
     // Temperature conditions
     this.homey.flow.getConditionCard('temperature_above')
-      .registerRunListener(async (args: { device: K30K40Device; temperature: number }) => {
-        const current = args.device.getCapabilityValue('measure_temperature') as number;
+      .registerRunListener(async (args: { device: K30K40Device; temperature: number; circuit: { id: string } }) => {
+        const circuitId = args.circuit?.id || 'hc1';
+        const current = args.device.getCapabilityValue(`measure_temperature.${circuitId}`) as number;
         return current > args.temperature;
       });
 
@@ -127,13 +140,15 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
       });
 
     this.homey.flow.getConditionCard('thermostat_mode_is')
-      .registerRunListener(async (args: { device: K30K40Device; mode: string }) => {
-        return args.device.getCapabilityValue('thermostat_mode') === args.mode;
+      .registerRunListener(async (args: { device: K30K40Device; mode: string; circuit: { id: string } }) => {
+        const circuitId = args.circuit?.id || 'hc1';
+        return args.device.getCapabilityValue(`thermostat_mode.${circuitId}`) === args.mode;
       });
 
     this.homey.flow.getConditionCard('heat_cool_mode_is')
-      .registerRunListener(async (args: { device: K30K40Device; mode: string }) => {
-        return args.device.getCapabilityValue('heat_cool_mode') === args.mode;
+      .registerRunListener(async (args: { device: K30K40Device; mode: string; circuit: { id: string } }) => {
+        const circuitId = args.circuit?.id || 'hc1';
+        return args.device.getCapabilityValue(`heat_cool_mode.${circuitId}`) === args.mode;
       });
 
     // System conditions
@@ -151,13 +166,15 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
 
     // Register new action cards
     this.homey.flow.getActionCard('set_thermostat_mode')
-      .registerRunListener(async (args: { device: K30K40Device; mode: string }) => {
-        await args.device.triggerCapabilityListener('thermostat_mode', args.mode);
+      .registerRunListener(async (args: { device: K30K40Device; mode: string; circuit: { id: string } }) => {
+        const circuitId = args.circuit?.id || 'hc1';
+        await args.device.triggerHcCapabilityAction('thermostat_mode', args.mode, circuitId);
       });
 
     this.homey.flow.getActionCard('set_target_temperature')
-      .registerRunListener(async (args: { device: K30K40Device; temperature: number }) => {
-        await args.device.triggerCapabilityListener('target_temperature', args.temperature);
+      .registerRunListener(async (args: { device: K30K40Device; temperature: number; circuit: { id: string } }) => {
+        const circuitId = args.circuit?.id || 'hc1';
+        await args.device.triggerHcCapabilityAction('target_temperature', args.temperature, circuitId);
       });
   }
 
@@ -266,7 +283,7 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
         const devices: Array<{
           name: string;
           data: { id: string };
-          store: { gatewayId: string; OAuth2SessionId: string; OAuth2ConfigId: string };
+          store: { gatewayId: string; heatingCircuits: string[]; OAuth2SessionId: string; OAuth2ConfigId: string };
         }> = [];
 
         for (const gateway of gateways) {
@@ -276,6 +293,10 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
           }
 
           if (deviceType === 'k40' || deviceType === 'k30') {
+            // Discover available heating circuits
+            const heatingCircuits = await api.getHeatingCircuitList(gateway.gatewayId);
+            addDebugLogEntry(this.homey, 'info', `[PAIR] Gateway ${gateway.gatewayId}: discovered heating circuits: ${heatingCircuits.join(', ')}`);
+
             devices.push({
               name: gateway.name || `Bosch Heat Pump ${gateway.gatewayId.slice(-4)}`,
               data: {
@@ -283,6 +304,7 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
               },
               store: {
                 gatewayId: gateway.gatewayId,
+                heatingCircuits,
                 OAuth2SessionId: OAuth2SessionId || 'stored',
                 OAuth2ConfigId: OAuth2ConfigId || this.getOAuth2ConfigId(),
               },
@@ -346,7 +368,7 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
     Array<{
       name: string;
       data: { id: string };
-      store: { gatewayId: string };
+      store: { gatewayId: string; heatingCircuits: string[] };
     }>
   > {
     const debugLog = createDebugLogFn(this.homey);
@@ -356,7 +378,7 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
     const devices: Array<{
       name: string;
       data: { id: string };
-      store: { gatewayId: string };
+      store: { gatewayId: string; heatingCircuits: string[] };
     }> = [];
 
     for (const gateway of gateways) {
@@ -366,6 +388,8 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
       }
 
       if (deviceType === 'k40' || deviceType === 'k30') {
+        const heatingCircuits = await api.getHeatingCircuitList(gateway.gatewayId);
+
         devices.push({
           name: gateway.name || `Bosch Heat Pump ${gateway.gatewayId.slice(-4)}`,
           data: {
@@ -373,6 +397,7 @@ class K30K40Driver extends OAuth2Driver<BoschHomeComOAuth2Client> {
           },
           store: {
             gatewayId: gateway.gatewayId,
+            heatingCircuits,
           },
         });
       }

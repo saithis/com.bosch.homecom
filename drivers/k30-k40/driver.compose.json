@@ -5,13 +5,13 @@
   },
   "class": "thermostat",
   "capabilities": [
-    "thermostat_mode",
-    "target_temperature",
-    "measure_temperature",
+    "thermostat_mode.hc1",
+    "target_temperature.hc1",
+    "measure_temperature.hc1",
+    "heat_cool_mode.hc1",
     "measure_temperature.outdoor",
     "measure_temperature.supply",
     "measure_temperature.return",
-    "heat_cool_mode",
     "modulation",
     "system_pressure",
     "heat_demand",
@@ -23,7 +23,11 @@
     "dhw_charge_remaining"
   ],
   "capabilitiesOptions": {
-    "thermostat_mode": {
+    "thermostat_mode.hc1": {
+      "title": {
+        "en": "Thermostat Mode HC1",
+        "nl": "Thermostaat Modus HC1"
+      },
       "values": [
         {
           "id": "off",
@@ -48,13 +52,75 @@
         }
       ]
     },
-    "target_temperature": {
+    "thermostat_mode.hc2": {
+      "title": {
+        "en": "Thermostat Mode HC2",
+        "nl": "Thermostaat Modus HC2"
+      },
+      "values": [
+        {
+          "id": "off",
+          "title": {
+            "en": "Off",
+            "nl": "Uit"
+          }
+        },
+        {
+          "id": "heat",
+          "title": {
+            "en": "Heat",
+            "nl": "Verwarmen"
+          }
+        },
+        {
+          "id": "auto",
+          "title": {
+            "en": "Auto",
+            "nl": "Automatisch"
+          }
+        }
+      ]
+    },
+    "target_temperature.hc1": {
       "min": 5,
       "max": 30,
       "step": 0.5,
       "title": {
-        "en": "Room Temperature",
-        "nl": "Kamertemperatuur"
+        "en": "Room Temperature HC1",
+        "nl": "Kamertemperatuur HC1"
+      }
+    },
+    "target_temperature.hc2": {
+      "min": 5,
+      "max": 30,
+      "step": 0.5,
+      "title": {
+        "en": "Room Temperature HC2",
+        "nl": "Kamertemperatuur HC2"
+      }
+    },
+    "measure_temperature.hc1": {
+      "title": {
+        "en": "Room Temperature HC1",
+        "nl": "Kamertemperatuur HC1"
+      }
+    },
+    "measure_temperature.hc2": {
+      "title": {
+        "en": "Room Temperature HC2",
+        "nl": "Kamertemperatuur HC2"
+      }
+    },
+    "heat_cool_mode.hc1": {
+      "title": {
+        "en": "Heat/Cool Mode HC1",
+        "nl": "Verwarmen/Koelen HC1"
+      }
+    },
+    "heat_cool_mode.hc2": {
+      "title": {
+        "en": "Heat/Cool Mode HC2",
+        "nl": "Verwarmen/Koelen HC2"
       }
     },
     "target_temperature.dhw": {

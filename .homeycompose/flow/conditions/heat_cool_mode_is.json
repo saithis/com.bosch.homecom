@@ -4,18 +4,30 @@
     "nl": "Verwarmen/koelen modus is..."
   },
   "titleFormatted": {
-    "en": "Heating/cooling mode is [[mode]]",
-    "nl": "Verwarmen/koelen modus is [[mode]]"
+    "en": "[[circuit]] heating/cooling mode is [[mode]]",
+    "nl": "[[circuit]] verwarmen/koelen modus is [[mode]]"
   },
   "hint": {
-    "en": "Check if the heating/cooling mode matches",
-    "nl": "Controleer of de verwarmen/koelen modus overeenkomt"
+    "en": "Check if the heating/cooling mode matches for a heating circuit",
+    "nl": "Controleer of de verwarmen/koelen modus overeenkomt voor een verwarmingscircuit"
   },
   "args": [
     {
       "type": "device",
       "name": "device",
       "filter": "driver_id=k30-k40"
+    },
+    {
+      "type": "dropdown",
+      "name": "circuit",
+      "title": {
+        "en": "Heating Circuit",
+        "nl": "Verwarmingscircuit"
+      },
+      "values": [
+        { "id": "hc1", "label": { "en": "Circuit 1", "nl": "Circuit 1" } },
+        { "id": "hc2", "label": { "en": "Circuit 2", "nl": "Circuit 2" } }
+      ]
     },
     {
       "type": "dropdown",

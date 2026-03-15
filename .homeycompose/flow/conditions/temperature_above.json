@@ -4,18 +4,30 @@
     "nl": "Kamertemperatuur is !{{hoger|lager}} dan ..."
   },
   "titleFormatted": {
-    "en": "Room temperature is !{{above|below}} [[temperature]]°C",
-    "nl": "Kamertemperatuur is !{{hoger|lager}} dan [[temperature]]°C"
+    "en": "[[circuit]] room temperature is !{{above|below}} [[temperature]]°C",
+    "nl": "[[circuit]] kamertemperatuur is !{{hoger|lager}} dan [[temperature]]°C"
   },
   "hint": {
-    "en": "Check if the room temperature is above or below a value",
-    "nl": "Controleer of de kamertemperatuur hoger of lager is dan een waarde"
+    "en": "Check if the room temperature is above or below a value for a heating circuit",
+    "nl": "Controleer of de kamertemperatuur hoger of lager is dan een waarde voor een verwarmingscircuit"
   },
   "args": [
     {
       "type": "device",
       "name": "device",
       "filter": "driver_id=k30-k40"
+    },
+    {
+      "type": "dropdown",
+      "name": "circuit",
+      "title": {
+        "en": "Heating Circuit",
+        "nl": "Verwarmingscircuit"
+      },
+      "values": [
+        { "id": "hc1", "label": { "en": "Circuit 1", "nl": "Circuit 1" } },
+        { "id": "hc2", "label": { "en": "Circuit 2", "nl": "Circuit 2" } }
+      ]
     },
     {
       "type": "number",

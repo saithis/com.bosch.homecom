@@ -5,11 +5,13 @@ import {
   BOSCHCOM_GATEWAYS_PATH,
   BOSCHCOM_BULK_PATH,
   ENDPOINTS,
+  getHcEndpoint,
 } from '../utils/constants';
 import type {
   Gateway,
   ApiResponse,
   K40DeviceData,
+  HeatingCircuit,
   BulkRequest,
   BulkResponse,
   DeviceType,
@@ -249,25 +251,80 @@ export class HomeComApi {
     }
   }
 
-  async getK40Data(gatewayId: string): Promise<K40DeviceData> {
+  async getHeatingCircuitList(gatewayId: string): Promise<string[]> {
+    try {
+      const response = await this.getEndpoint<unknown>(gatewayId, ENDPOINTS.HC_LIST);
+      if (!response) return ['hc1'];
+
+      // Handle Bosch API reference-style response: { references: [{ id: "/resource/heatingCircuits/hc1" }, ...] }
+      const data = response as { references?: Array<{ id?: string }> };
+      if (data.references && Array.isArray(data.references)) {
+        const ids = data.references
+          .map(ref => {
+            const id = ref.id || '';
+            // Extract circuit ID from path like "/resource/heatingCircuits/hc1"
+            const match = id.match(/heatingCircuits\/(\w+)/);
+            return match ? match[1] : '';
+          })
+          .filter(id => id !== '');
+        return ids.length > 0 ? ids : ['hc1'];
+      }
+
+      // Handle array response: [{ id: "hc1" }, ...]
+      if (Array.isArray(response.value)) {
+        const ids = (response.value as Array<{ id?: string }>)
+          .map(item => item.id || '')
+          .filter(id => id !== '');
+        return ids.length > 0 ? ids : ['hc1'];
+      }
+
+      return ['hc1'];
+    } catch (error) {
+      if (error instanceof AuthenticationError) throw error;
+      this.debugLog?.('warn', `[API] Failed to get heating circuit list, defaulting to hc1`);
+      return ['hc1'];
+    }
+  }
+
+  async getHeatingCircuitData(gatewayId: string, circuitId: string): Promise<HeatingCircuit> {
+    const hc: HeatingCircuit = {};
+    try {
+      const [roomTemp, currentSetpoint, manualSetpoint, opMode, heatCool] = await Promise.all([
+        this.getEndpoint<number>(gatewayId, getHcEndpoint(circuitId, 'roomtemperature')),
+        this.getEndpoint<number>(gatewayId, getHcEndpoint(circuitId, 'currentRoomSetpoint')),
+        this.getEndpoint<number>(gatewayId, getHcEndpoint(circuitId, 'manualRoomSetpoint')),
+        this.getEndpoint<string>(gatewayId, getHcEndpoint(circuitId, 'operationMode')),
+        this.getEndpoint<string>(gatewayId, getHcEndpoint(circuitId, 'heatCoolMode')),
+      ]);
+      hc.roomTemperature = roomTemp;
+      hc.currentRoomSetpoint = currentSetpoint;
+      hc.manualRoomSetpoint = manualSetpoint;
+      hc.operationMode = opMode;
+      hc.heatCoolMode = heatCool;
+    } catch (error) {
+      if (error instanceof AuthenticationError) throw error;
+    }
+    return hc;
+  }
+
+  async getK40Data(gatewayId: string, heatingCircuitIds?: string[]): Promise<K40DeviceData> {
+    const circuitIds = heatingCircuitIds || ['hc1'];
     const data: K40DeviceData = {
-      heatingCircuits: [{}],
+      heatingCircuits: [],
       dhwCircuits: [{}],
       heatSources: [{}],
       systemModes: {},
     };
 
-    // Get heating circuit data
-    try {
-      const hc = data.heatingCircuits![0];
-      hc.roomTemperature = await this.getEndpoint(gatewayId, ENDPOINTS.HC_ROOM_TEMP);
-      hc.roomHumidity = await this.getEndpoint(gatewayId, ENDPOINTS.HC_ROOM_HUMIDITY);
-      hc.currentRoomSetpoint = await this.getEndpoint(gatewayId, ENDPOINTS.HC_CURRENT_SETPOINT);
-      hc.manualRoomSetpoint = await this.getEndpoint(gatewayId, ENDPOINTS.HC_MANUAL_SETPOINT);
-      hc.operationMode = await this.getEndpoint(gatewayId, ENDPOINTS.HC_OPERATION_MODE);
-      hc.heatCoolMode = await this.getEndpoint(gatewayId, ENDPOINTS.HC_HEAT_COOL_MODE);
-    } catch (error) {
-      if (error instanceof AuthenticationError) throw error;
+    // Get heating circuit data for each circuit
+    for (const circuitId of circuitIds) {
+      try {
+        const hc = await this.getHeatingCircuitData(gatewayId, circuitId);
+        data.heatingCircuits!.push(hc);
+      } catch (error) {
+        if (error instanceof AuthenticationError) throw error;
+        data.heatingCircuits!.push({});
+      }
     }
 
     // Get DHW data
@@ -310,8 +367,8 @@ export class HomeComApi {
     return data;
   }
 
-  async setHcRoomSetpoint(gatewayId: string, temperature: number): Promise<boolean> {
-    return this.setEndpoint(gatewayId, ENDPOINTS.HC_MANUAL_SETPOINT, temperature);
+  async setHcRoomSetpoint(gatewayId: string, temperature: number, circuitId: string = 'hc1'): Promise<boolean> {
+    return this.setEndpoint(gatewayId, getHcEndpoint(circuitId, 'manualRoomSetpoint'), temperature);
   }
 
   async setDhwOperationMode(gatewayId: string, mode: string): Promise<boolean> {

@@ -4,18 +4,30 @@
     "nl": "Stel thermostaat modus in"
   },
   "titleFormatted": {
-    "en": "Set thermostat mode to [[mode]]",
-    "nl": "Stel thermostaat modus in op [[mode]]"
+    "en": "Set [[circuit]] thermostat mode to [[mode]]",
+    "nl": "Stel [[circuit]] thermostaat modus in op [[mode]]"
   },
   "hint": {
-    "en": "Set the thermostat operation mode",
-    "nl": "Stel de thermostaat modus in"
+    "en": "Set the thermostat operation mode for a heating circuit",
+    "nl": "Stel de thermostaat modus in voor een verwarmingscircuit"
   },
   "args": [
     {
       "type": "device",
       "name": "device",
       "filter": "driver_id=k30-k40"
+    },
+    {
+      "type": "dropdown",
+      "name": "circuit",
+      "title": {
+        "en": "Heating Circuit",
+        "nl": "Verwarmingscircuit"
+      },
+      "values": [
+        { "id": "hc1", "label": { "en": "Circuit 1", "nl": "Circuit 1" } },
+        { "id": "hc2", "label": { "en": "Circuit 2", "nl": "Circuit 2" } }
+      ]
     },
     {
       "type": "dropdown",
